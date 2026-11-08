@@ -4,23 +4,13 @@ import { TaskList } from "./components/TaskList.jsx";
 import { BotonAyuda } from "./components/BotonAyuda.jsx";
 import { getVisibleTasks } from "./store/taskStore.js";
 
-// Una lista sin tareas y un filtro sin coincidencias necesitan mensajes distintos.
-function getEmptyMessage(total, filter) {
-    if (total === 0) {
-        return "Todavía no hay tareas.";
-    }
-
-    if (filter === "completed") {
-        return "Todavía no hay tareas completadas.";
-    }
-
-    return "No quedan tareas pendientes.";
-}
-
 export function App({ state, actions }) {
-    // Los contadores describen todas las tareas, mientras que TaskList recibe solo las que pasan el filtro.
     const total = state.tasks.length;
-    const pending = state.tasks.filter((task) => !task.completed).length;
+
+    const pending = state.tasks.filter((task) => {
+        return !task.completed;
+    }).length;
+
     const visibleTasks = getVisibleTasks(state.tasks, state.filter);
 
     return (
@@ -28,7 +18,10 @@ export function App({ state, actions }) {
             <header>
                 <h1>Mis tareas</h1>
 
-                <BotonAyuda showHelp={state.showHelp} onToggle={actions.toggleHelp}/>
+                <BotonAyuda
+                    showHelp={state.showHelp}
+                    onToggle={actions.toggleHelp}
+                />
             </header>
 
             <TaskForm onAdd={actions.addTask} />
@@ -41,16 +34,29 @@ export function App({ state, actions }) {
                 </p>
 
                 <p>
-                    <label htmlFor="task-filter">Mostrar tareas: </label>
+                    <label htmlFor="task-filter">
+                        Mostrar tareas:{" "}
+                    </label>
 
-                    <select id="task-filter" value={state.filter} onChange={(event) => actions.setFilter(event.currentTarget.value)}>
+                    <select
+                        id="task-filter"
+                        value={state.filter}
+                        onChange={(event) => {
+                            actions.setFilter(event.currentTarget.value);
+                        }}
+                    >
                         <option value="all">Todas</option>
                         <option value="pending">Pendientes</option>
                         <option value="completed">Completadas</option>
                     </select>
                 </p>
 
-                <TaskList tasks={visibleTasks} onToggle={actions.toggleTask} onRemove={actions.removeTask} emptyMessage={getEmptyMessage(total, state.filter)}/>
+                <TaskList
+                    tasks={visibleTasks}
+                    onToggle={actions.toggleTask}
+                    onRemove={actions.removeTask}
+                    emptyMessage="No hay tareas para mostrar."
+                />
             </section>
         </main>
     );
