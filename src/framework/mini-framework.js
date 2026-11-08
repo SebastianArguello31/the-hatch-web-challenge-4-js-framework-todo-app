@@ -1,461 +1,266 @@
-// Cada contenedor recuerda su último árbol virtual; WeakMap permite liberar el registro cuando el contenedor deja de usarse.
+// Flujo: JSX → createElement → árbol virtual → render → DOM.
+// Al cambiar el estado, una suscripción vuelve a construir la vista y render
+// compara el árbol nuevo con el anterior para reutilizar nodos compatibles.
+
+// Cada contenedor recuerda su propio árbol. WeakMap no impide que el navegador
+// libere el contenedor cuando deja de estar referenciado en la aplicación.
 const roots = new WeakMap();
 
+// Estas propiedades se asignan al elemento: disabled="false" como atributo
+// igualmente deshabilitaría un botón, porque en HTML importa su presencia.
 const booleanProperties = new Set(["checked", "disabled", "selected", "multiple", "required", "readOnly"]);
 
-// JSX puede producir listas anidadas y condiciones falsas. El renderizador trabaja con una lista plana de elementos y textos.
 function normalizeChildren(children) {
-    const normalizedChildren = [];
-
-    for (const child of children) {
-        if (Array.isArray(child)) {
-            // Una lista creada con map puede aparecer dentro de otros hijos. El spread incorpora sus elementos al mismo nivel.
-            normalizedChildren.push(...normalizeChildren(child));
-            continue;
-        }
-
-        // En JSX, una condición falsa como visible && <p /> deja un booleano. El número 0 sí debe mostrarse.
-        if (child === null || child === undefined || typeof child === "boolean") {
-            continue;
-        }
-
-        if (typeof child === "string" || typeof child === "number") {
-            normalizedChildren.push(String(child));
-            continue;
-        }
-
-        if (typeof child === "object" && typeof child.type === "string") {
-            normalizedChildren.push(child);
-            continue;
-        }
-
-        throw new TypeError("Un hijo debe ser un elemento virtual, texto, número o un array de estos valores.");
-    }
-
-    return normalizedChildren;
+    // map puede generar arrays anidados y una condición JSX puede dejar false.
+    // Aplanamos las listas, omitimos valores vacíos y conservamos el número 0.
+    // Convertir números a texto simplifica los casos que debe manejar patch.
+    return children
+        .flat(Infinity)
+        .filter((child) => {
+            return (
+                child !== null &&
+                child !== undefined &&
+                typeof child !== "boolean"
+            );
+        })
+        .map((child) => {
+            return typeof child === "number" ? String(child) : child;
+        });
 }
 
-function getKey(virtualNode) {
-    if (typeof virtualNode === "string") {
-        return null;
-    }
-
-    // Una clave numérica 0 también identifica un elemento. Solo null o undefined indican que falta la clave.
-    return virtualNode.props.key ?? null;
-}
-
-// Las claves identifican hermanos. Mezclar hijos con y sin clave haría ambigua la comparación al cambiar el orden.
-function validateKeys(children) {
-    const keys = new Set();
-    let keyedChildren = 0;
-
-    for (const child of children) {
-        const key = getKey(child);
-
-        if (key === null) {
-            continue;
-        }
-
-        if (typeof key !== "string" && !(typeof key === "number" && Number.isFinite(key))) {
-            throw new TypeError("Cada key debe ser un string o un número finito.");
-        }
-
-        if (keys.has(key)) {
-            throw new Error(`La key "${key}" está repetida entre elementos hermanos.`);
-        }
-
-        keys.add(key);
-        keyedChildren += 1;
-    }
-
-    if (keyedChildren > 0 && keyedChildren !== children.length) {
-        throw new Error("Los hijos de un mismo elemento deben tener todos key o ninguno.");
-    }
-}
-
-// JSX llama a esta función tanto para etiquetas como para componentes. Los componentes se resuelven antes de tocar el DOM.
+// Describe una etiqueta HTML o ejecuta un componente.
 export function createElement(type, props, ...children) {
-    const elementProps = { ...(props ?? {}) };
     const normalizedChildren = normalizeChildren(children);
 
+    // <App /> se transforma en createElement(App, ...). Ejecutamos el componente
+    // con sus props y children; debe devolver un único elemento virtual.
     if (typeof type === "function") {
-        const result = type({...elementProps, children: normalizedChildren});
-
-        if (result === null || typeof result !== "object" || typeof result.type !== "string" || result.props === null || typeof result.props !== "object" || !Array.isArray(result.children)) {
-            throw new TypeError("Un componente debe devolver un elemento virtual creado con createElement o JSX.");
-        }
-
-        // Si <TaskItem key={id} /> devuelve un <li>, el padre compara ese <li>. Por eso copiamos allí la clave.
-        if (elementProps.key !== null && elementProps.key !== undefined) {
-            return {
-                ...result,
-                props: {
-                    ...result.props,
-                    key: elementProps.key
-                }
-            };
-        }
-
-        return result;
+        return type({
+            ...props,
+            children: normalizedChildren
+        });
     }
 
-    if (typeof type !== "string" || type.trim() === "") {
-        throw new TypeError("El tipo debe ser una etiqueta HTML no vacía o un componente funcional.");
-    }
-
-    validateKeys(normalizedChildren);
-
+    // Para etiquetas como "div" solo describimos la vista: aún no tocamos el DOM.
     return {
         type,
-        props: elementProps,
+        props: props ?? {},
         children: normalizedChildren
     };
 }
 
-function isEventProperty(name) {
-    return name.startsWith("on");
-}
-
-function getEventName(name) {
-    // Por ejemplo, onClick se convierte en click, el nombre que espera addEventListener.
-    return name.slice(2).toLowerCase();
-}
-
 function getAttributeName(name) {
-    if (name === "className") {
-        return "class";
-    }
-
-    if (name === "htmlFor") {
-        return "for";
-    }
+    // Traduce los nombres usados en JSX a sus atributos HTML.
+    if (name === "className") return "class";
+    if (name === "htmlFor") return "for";
 
     return name;
 }
 
-// Los eventos se registran con funciones y los controles tienen propiedades vivas, como value y checked.
-function setProperty(element, name, value) {
-    if (name === "key" || value === null || value === undefined) {
-        return;
-    }
+// Actualiza una propiedad y elimina su valor anterior si corresponde.
+function updateProperty(element, name, previous, next) {
+    // Las listas se comparan por posición; key no identifica ni mueve nodos aquí.
+    if (name === "key") return;
 
-    if (isEventProperty(name)) {
-        if (typeof value !== "function") {
-            throw new TypeError(`La propiedad ${name} debe contener una función.`);
+    if (name.startsWith("on")) {
+        if (previous === next) return;
+
+        // onClick → click. Retiramos la función anterior antes de registrar
+        // la nueva para evitar acumular manejadores en cada renderizado.
+        const event = name.slice(2).toLowerCase();
+
+        if (previous != null) {
+            element.removeEventListener(event, previous);
         }
 
-        element.addEventListener(getEventName(name), value);
+        if (next != null) {
+            element.addEventListener(event, next);
+        }
+
         return;
     }
 
+    // value es el valor actual del control, no solo un atributo HTML inicial.
+    // Si desaparece de las props, el valor pasa a ser una cadena vacía.
     if (name === "value") {
-        const nextValue = String(value);
+        const value = String(next ?? "");
 
-        // Evitar una escritura idéntica ayuda a conservar la posición del cursor mientras el usuario escribe.
-        if (element.value !== nextValue) {
-            element.value = nextValue;
+        // No reasignar el mismo valor ayuda a conservar el cursor.
+        if (element.value !== value) {
+            element.value = value;
         }
 
         return;
     }
 
+    // Consultamos también el DOM: el usuario pudo cambiar una casilla aunque
+    // su valor en el árbol virtual anterior siga siendo el mismo.
     if (booleanProperties.has(name)) {
-        element[name] = Boolean(value);
-        return;
-    }
+        const value = Boolean(next);
 
-    element.setAttribute(getAttributeName(name), String(value));
-}
-
-function removeProperty(element, name, previousValue) {
-    if (name === "key") {
-        return;
-    }
-
-    if (isEventProperty(name)) {
-        if (typeof previousValue === "function") {
-            // Para retirar el manejador hace falta la misma función que se registró en el render anterior.
-            element.removeEventListener(getEventName(name), previousValue);
+        if (element[name] !== value) {
+            element[name] = value;
         }
 
         return;
     }
 
-    if (name === "value") {
-        element.value = "";
-        element.removeAttribute("value");
-        return;
-    }
+    if (previous === next) return;
 
-    if (booleanProperties.has(name)) {
-        element[name] = false;
-        return;
-    }
+    const attribute = getAttributeName(name);
 
-    element.removeAttribute(getAttributeName(name));
-}
-
-// Compara las props anteriores con las nuevas para retirar atributos y sustituir manejadores que ya no corresponden.
-function updateProperties(element, previousProps, nextProps) {
-    for (const [name, previousValue] of Object.entries(previousProps)) {
-        const nextValue = nextProps[name];
-
-        if (nextValue === null || nextValue === undefined) {
-            removeProperty(element, name, previousValue);
-        }
-    }
-
-    for (const [name, nextValue] of Object.entries(nextProps)) {
-        if (nextValue === null || nextValue === undefined) {
-            continue;
-        }
-
-        const previousValue = previousProps[name];
-
-        if (isEventProperty(name)) {
-            if (previousValue !== nextValue) {
-                removeProperty(element, name, previousValue);
-                setProperty(element, name, nextValue);
-            }
-
-            continue;
-        }
-
-        // El usuario puede cambiar una casilla directamente en el DOM aunque sus props virtuales sigan iguales.
-        const isFormProperty = name === "value" || booleanProperties.has(name);
-
-        if (previousValue !== nextValue || isFormProperty) {
-            setProperty(element, name, nextValue);
-        }
+    if (next === null || next === undefined) {
+        element.removeAttribute(attribute);
+    } else {
+        element.setAttribute(attribute, String(next));
     }
 }
 
-// Construye el subárbol real de forma recursiva antes de insertarlo en su contenedor.
-function createDomNode(virtualNode) {
-    if (typeof virtualNode === "string") {
-        return document.createTextNode(virtualNode);
+function updateProperties(element, previous, next) {
+    // La unión incluye propiedades que desaparecieron. Para ellas next[name]
+    // será undefined y updateProperty retirará su valor o su manejador.
+    const names = new Set([
+        ...Object.keys(previous),
+        ...Object.keys(next)
+    ]);
+
+    for (const name of names) {
+        updateProperty(element, name, previous[name], next[name]);
+    }
+}
+
+// Construye un nodo real a partir de un nodo virtual.
+function createDomNode(node) {
+    if (typeof node === "string") {
+        return document.createTextNode(node);
     }
 
-    const element = document.createElement(virtualNode.type);
+    const element = document.createElement(node.type);
 
-    for (const child of virtualNode.children) {
+    // La recursión construye primero los descendientes de cada elemento.
+    for (const child of node.children) {
         element.appendChild(createDomNode(child));
     }
 
-    // Aplicamos las props después de crear los hijos para que un select ya tenga sus opciones al asignarle value.
-    updateProperties(element, {}, virtualNode.props);
+    // Un select necesita sus opciones antes de asignar value.
+    updateProperties(element, {}, node.props);
 
     return element;
 }
 
-function hasKeys(children) {
-    return children.some((child) => getKey(child) !== null);
-}
-
-// childNodes cambia al modificar el DOM. La copia inicial permite seguir localizando los hijos originales por posición.
-function updateChildrenByPosition(element, previousChildren, nextChildren) {
-    const previousDomNodes = Array.from(element.childNodes);
-
-    for (let index = 0; index < nextChildren.length; index += 1) {
-        patch(element, previousDomNodes[index] ?? null, previousChildren[index] ?? null, nextChildren[index]);
-    }
-
-    for (let index = nextChildren.length; index < previousChildren.length; index += 1) {
-        element.removeChild(previousDomNodes[index]);
-    }
-}
-
-// El mapa relaciona cada clave anterior con su nodo real para poder moverlo sin perder su identidad.
-function updateChildrenByKey(element, previousChildren, nextChildren) {
-    const previousDomNodes = Array.from(element.childNodes);
-    const previousByKey = new Map();
-
-    previousChildren.forEach((child, index) => {
-        previousByKey.set(getKey(child), {
-            virtualNode: child,
-            domNode: previousDomNodes[index]
-        });
-    });
-
-    nextChildren.forEach((child, index) => {
-        const key = getKey(child);
-        const previousEntry = previousByKey.get(key);
-
-        let domNode;
-
-        if (previousEntry) {
-            domNode = patch(element, previousEntry.domNode, previousEntry.virtualNode, child);
-
-            previousByKey.delete(key);
-        } else {
-            domNode = createDomNode(child);
-        }
-
-        const nodeAtPosition = element.childNodes[index] ?? null;
-
-        if (domNode !== nodeAtPosition) {
-            // Si [A, B] cambia a [B, A], insertar B delante de A mueve el mismo nodo. Con null se coloca al final.
-            element.insertBefore(domNode, nodeAtPosition);
-        }
-    });
-
-    // Las entradas reutilizadas ya se quitaron del mapa; las restantes pertenecen a hijos que desaparecieron.
-    for (const { domNode } of previousByKey.values()) {
-        element.removeChild(domNode);
-    }
-}
-
-function updateChildren(element, previousChildren, nextChildren) {
-    const previousHasKeys = hasKeys(previousChildren);
-    const nextHasKeys = hasKeys(nextChildren);
-
-    if (previousChildren.length > 0 && nextChildren.length > 0 && previousHasKeys !== nextHasKeys) {
-        const nextDomNodes = nextChildren.map(createDomNode);
-
-        // Al pasar de hijos con claves a hijos sin claves, o al revés, se reconstruyen solo los hijos de este padre.
-        element.replaceChildren(...nextDomNodes);
+// Compara los árboles y modifica únicamente lo necesario.
+function patch(parent, domNode, previous, next) {
+    // previous y next son descripciones virtuales; domNode es el nodo real.
+    // Al comparar arrays de distinta longitud, una posición puede no existir.
+    if (previous === undefined) {
+        parent.appendChild(createDomNode(next));
         return;
     }
 
-    if (previousHasKeys || nextHasKeys) {
-        updateChildrenByKey(element, previousChildren, nextChildren);
+    if (next === undefined) {
+        parent.removeChild(domNode);
         return;
     }
 
-    updateChildrenByPosition(element, previousChildren, nextChildren);
-}
+    // Texto ↔ elemento o etiquetas distintas requieren un nodo nuevo.
+    const changedType =
+        typeof previous !== typeof next ||
+        (
+            typeof next !== "string" &&
+            previous.type !== next.type
+        );
 
-// Devuelve el nodo que queda en el DOM, incluso si hubo que reemplazarlo al cambiar su etiqueta o su clave.
-function patch(parent, domNode, previousNode, nextNode) {
-    if (previousNode === null) {
-        const newDomNode = createDomNode(nextNode);
-
-        parent.appendChild(newDomNode);
-        return newDomNode;
+    if (changedType) {
+        parent.replaceChild(createDomNode(next), domNode);
+        return;
     }
 
-    const previousIsText = typeof previousNode === "string";
-    const nextIsText = typeof nextNode === "string";
-
-    const changedType = previousIsText !== nextIsText || ( !previousIsText && !nextIsText && previousNode.type !== nextNode.type);
-
-    const changedKey = getKey(previousNode) !== getKey(nextNode);
-
-    if (changedType || changedKey) {
-        const newDomNode = createDomNode(nextNode);
-
-        parent.replaceChild(newDomNode, domNode);
-        return newDomNode;
-    }
-
-    if (nextIsText) {
-        if (previousNode !== nextNode) {
-            // Cambiar el contenido del nodo de texto conserva tanto el nodo como su elemento padre.
-            domNode.nodeValue = nextNode;
+    // Cambiar nodeValue conserva el nodo de texto y su elemento padre.
+    if (typeof next === "string") {
+        if (previous !== next) {
+            domNode.nodeValue = next;
         }
 
-        return domNode;
+        return;
     }
 
-    updateChildren(domNode, previousNode.children, nextNode.children);
+    // La copia mantiene las referencias mientras cambia el DOM.
+    const domChildren = Array.from(domNode.childNodes);
 
-    updateProperties(domNode, previousNode.props, nextNode.props);
+    // Recorremos la longitud mayor para cubrir tanto altas como eliminaciones.
+    // Comparar por posición es sencillo, pero no preserva la identidad de una
+    // tarea concreta si la lista cambia de orden.
+    const length = Math.max(
+        previous.children.length,
+        next.children.length
+    );
 
-    return domNode;
+    for (let index = 0; index < length; index++) {
+        patch(
+            domNode,
+            domChildren[index],
+            previous.children[index],
+            next.children[index]
+        );
+    }
+
+    updateProperties(domNode, previous.props, next.props);
 }
 
-// La primera llamada monta la raíz; las siguientes comparan contra el último árbol del mismo contenedor.
-export function render(virtualNode, container) {
-    if (!(container instanceof Element)) {
-        throw new TypeError("El contenedor debe ser un elemento del DOM.");
-    }
-
+export function render(node, container) {
+    // La primera llamada monta la vista; las siguientes reutilizan el DOM.
+    // El contenido de este contenedor debe quedar bajo control del framework.
     if (!roots.has(container)) {
-        if (container.hasChildNodes()) {
-            throw new Error("El contenedor debe estar vacío antes del primer renderizado.");
-        }
-
-        container.appendChild(createDomNode(virtualNode));
-        roots.set(container, virtualNode);
-        return;
+        container.replaceChildren(createDomNode(node));
+    } else {
+        patch(
+            container,
+            container.firstChild,
+            roots.get(container),
+            node
+        );
     }
 
-    const previousNode = roots.get(container);
-
-    patch(container, container.firstChild, previousNode, virtualNode);
-
-    roots.set(container, virtualNode);
+    // Este árbol será la referencia para la próxima comparación. No debe mutarse.
+    roots.set(container, node);
 }
 
-// El estado y los suscriptores quedan en el cierre de este store. La vista se conecta mediante subscribe.
 export function createStore(reducer, initialState) {
-    if (typeof reducer !== "function") {
-        throw new TypeError("El reducer debe ser una función.");
-    }
-
-    if (initialState === undefined) {
-        throw new TypeError("Debes proporcionar un estado inicial.");
-    }
-
+    // El cierre conserva estado y suscriptores de este store entre llamadas.
+    // FLUX: evento → dispatch → reducer → estado → suscriptores → render.
     let state = initialState;
-    let isReducing = false;
-
     const listeners = new Set();
 
-    // Devuelve la referencia actual. Los cambios deben pasar por dispatch para que la vista reciba la notificación.
     function getState() {
+        // Devuelve la referencia actual; los cambios deben pasar por dispatch.
         return state;
     }
 
     function dispatch(action) {
-        if (action === null || typeof action !== "object" || Array.isArray(action) || typeof action.type !== "string" || action.type.trim() === "") {
-            throw new TypeError("La acción debe ser un objeto con un type de texto no vacío.");
-        }
+        // El reducer calcula el siguiente estado sin modificar el anterior.
+        // Debe ser puro y no ejecutar dispatch desde su interior.
+        const nextState = reducer(state, action);
 
-        // Un dispatch dentro del reducer intentaría calcular otro cambio antes de terminar el primero.
-        if (isReducing) {
-            throw new Error("No puedes despachar acciones desde el reducer.");
-        }
+        // La misma referencia significa que no hay cambio que notificar.
+        // Si el estado es un objeto o array, el reducer debe devolver uno nuevo.
+        if (!Object.is(state, nextState)) {
+            state = nextState;
 
-        let nextState;
-
-        try {
-            isReducing = true;
-            nextState = reducer(state, action);
-
-            if (nextState === undefined) {
-                throw new TypeError("El reducer debe devolver un estado.");
+            // La copia fija quién recibe este aviso aunque una suscripción
+            // se agregue o se cancele durante el recorrido. Los avisos son síncronos.
+            for (const listener of [...listeners]) {
+                listener();
             }
-        // La marca se restablece incluso si el reducer falla, para permitir el siguiente dispatch.
-        } finally {
-            isReducing = false;
-        }
-
-        // Devolver la misma referencia desde el reducer indica que la acción no requiere avisar a la vista.
-        if (Object.is(state, nextState)) {
-            return action;
-        }
-
-        state = nextState;
-
-        // La copia fija quién recibe esta notificación aunque un suscriptor cancele su registro durante el recorrido.
-        const currentListeners = [...listeners];
-
-        for (const listener of currentListeners) {
-            listener();
         }
 
         return action;
     }
 
     function subscribe(listener) {
-        if (typeof listener !== "function") {
-            throw new TypeError("El suscriptor debe ser una función.");
-        }
-
+        // Registrar no ejecuta la función: el primer render se hace por separado.
         listeners.add(listener);
 
-        // La función devuelta recuerda qué suscriptor retirar cuando la vista deja de observar el store.
+        // El cierre recuerda qué función retirar cuando ya no se necesite.
         return function unsubscribe() {
             listeners.delete(listener);
         };
