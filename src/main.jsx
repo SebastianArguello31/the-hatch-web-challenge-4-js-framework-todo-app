@@ -1,18 +1,23 @@
 import { createElement, render } from "./framework/mini-framework.js";
-import { actions, taskStore } from "./store/taskStore.js";
+import { taskStore, actions } from "./store/taskStore.js";
 import { App } from "./App.jsx";
 import "./styles.css";
 
 const container = document.getElementById("app");
 
-// Cada actualización entrega a App el estado vigente para que render lo compare con la vista anterior.
+// Construye la vista con el estado actual.
 function updateView() {
     render(
-        <App state={taskStore.getState()} actions={actions} />,
+        <App
+            state={taskStore.getState()}
+            actions={actions}
+        />,
         container
     );
 }
 
-// La suscripción atiende cambios futuros. La llamada siguiente dibuja la pantalla inicial.
+// Actualiza la vista cuando cambia el estado.
 taskStore.subscribe(updateView);
+
+// Muestra la aplicación por primera vez.
 updateView();
