@@ -4,15 +4,20 @@ import { TaskList } from "./components/TaskList.jsx";
 import { BotonAyuda } from "./components/BotonAyuda.jsx";
 import { getVisibleTasks } from "./store/taskStore.js";
 
+// App distribuye datos y acciones. Los componentes no necesitan importar el store.
 export function App({ state, actions }) {
+    // Los contadores incluyen todas las tareas, independientemente del filtro.
     const total = state.tasks.length;
 
     const pending = state.tasks.filter((task) => {
         return !task.completed;
     }).length;
 
+    // Filtrar cambia lo que se ve, sin eliminar tareas del estado.
     const visibleTasks = getVisibleTasks(state.tasks, state.filter);
 
+    // onAdd, onToggle y onRemove son funciones que los hijos ejecutan al interactuar.
+    // El select refleja state.filter y envía el nuevo valor mediante setFilter.
     return (
         <main className="todo-app">
             <header>

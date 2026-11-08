@@ -1,10 +1,13 @@
 // La clave identifica el formato de esta aplicación dentro del almacenamiento del sitio.
 const STORAGE_KEY = "ch4.todo.v1";
 
+// Devuelve datos iniciales nuevos para cuando no existe un guardado utilizable.
 function emptyTaskData() {
     return { tasks: [], nextTaskId: 1 };
 }
 
+// JSON válido no garantiza datos válidos: verificamos estructura y tipos antes
+// de entregarlos al store, para que pueda recorrer las tareas con seguridad.
 function isValidTaskData(data) {
     if (
         data === null ||
@@ -16,7 +19,8 @@ function isValidTaskData(data) {
         return false;
     }
 
-    // Dos tareas con el mismo id compartirían clave en el DOM. Además, nextTaskId debe superar todos los ids recuperados.
+    // Los ids deben ser únicos para que completar o eliminar afecte una sola tarea.
+    // nextTaskId debe superar todos los ids recuperados para evitar colisiones.
     const ids = new Set();
 
     for (const task of data.tasks) {
@@ -53,6 +57,7 @@ export function loadTaskData() {
             return emptyTaskData();
         }
 
+        // localStorage guarda texto; JSON.parse reconstruye el objeto de datos.
         const data = JSON.parse(raw);
 
         if (!isValidTaskData(data)) {
@@ -65,18 +70,21 @@ export function loadTaskData() {
             nextTaskId: data.nextTaskId
         };
     } catch (error) {
+        // Captura tanto JSON dañado como errores al acceder al almacenamiento.
         console.warn("No se pudieron recuperar las tareas guardadas.", error);
         return emptyTaskData();
     }
 }
 
 // Guardar el próximo id junto a las tareas permite continuar la numeración incluso después de vaciar la lista.
+// Solo se guardan tareas y su próximo id; filtro y ayuda quedan fuera.
 export function saveTaskData({ tasks, nextTaskId }) {
     if (typeof window === "undefined") {
         return;
     }
 
     try {
+        // Convertimos a texto para escribir una única entrada en localStorage.
         const raw = JSON.stringify({ tasks, nextTaskId });
         window.localStorage.setItem(STORAGE_KEY, raw);
     } catch (error) {
