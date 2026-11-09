@@ -1,30 +1,61 @@
 import { createElement } from "../framework/mini-framework.js";
 
-// La casilla y la clase CSS reflejan el mismo dato: task.completed.
-// Las funciones flecha esperan al evento para enviar el id, no el título.
-// Así se distingue cada tarea aunque varias tengan el mismo nombre.
-// data-task-id permite inspeccionar la fila; no es una clave de reconciliación.
-export function TaskItem({ task, onToggle, onRemove }) {
+// Recibe la tarea y las acciones que App pasa a través de TaskList.
+export function TaskItem({ task, onToggle, onRemove, onEdit }) {
+    function handleSave(event) {
+        // Evita recargar la página al guardar con el botón o con Enter.
+        event.preventDefault();
+
+        // Busca el campo por su name y envía el título al store.
+        // El reducer valida el cambio antes de actualizar la tarea.
+        const input = event.currentTarget.elements.namedItem("title");
+        onEdit(task.id, input.value);
+    }
+
+    function handleInput(event) {
+        const input = event.currentTarget;
+        const title = input.value.trim();
+
+        // Habilita Guardar solo si hay un título no vacío y diferente.
+        input.form.elements.namedItem("save").disabled =
+            !title || title === task.title;
+    }
+
     return (
         <li className="task-item" data-task-id={task.id}>
-            <label className="task-label">
+            {/* La casilla refleja el estado y permite completar o reabrir la tarea. */}
+            <input
+                type="checkbox"
+                checked={task.completed}
+                aria-label={`Cambiar estado de: ${task.title}`}
+                onChange={() => onToggle(task.id)}
+            />
+
+            <form className="task-label" onSubmit={handleSave}>
+                {/* Las tareas completadas no permiten modificar el título. */}
                 <input
-                    type="checkbox"
-                    checked={task.completed}
-                    onChange={() => onToggle(task.id)}
+                    name="title"
+                    type="text"
+                    value={task.title}
+                    disabled={task.completed}
+                    onInput={handleInput}
+                    aria-label="Título de la tarea"
+                    required
                 />
 
-                <span
-                    className={
-                        task.completed
-                            ? "task-title completed"
-                            : "task-title"
-                    }
+                {/* Empieza deshabilitado; handleInput lo habilita al escribir.
+                    Cada renderizado vuelve a deshabilitarlo. */}
+                <button
+                    name="save"
+                    type="submit"
+                    className="edit-button"
+                    disabled={true}
                 >
-                    {task.title}
-                </span>
-            </label>
+                    Guardar
+                </button>
+            </form>
 
+            {/* Envía el id para eliminar únicamente esta tarea. */}
             <button
                 type="button"
                 className="delete-button"

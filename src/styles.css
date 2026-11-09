@@ -160,3 +160,168 @@ input:focus-visible {
     flex-wrap: wrap;
   }
 }
+
+/* Lista de tareas */
+.task-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.task-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+}
+
+.task-item > input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: #244d96;
+  cursor: pointer;
+}
+
+/* Campo editable y botón Guardar */
+.task-label {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.task-label input[type="text"] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  color: #172033;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+}
+
+.task-label input[type="text"]:hover {
+  border-color: #94a3b8;
+}
+
+.task-item button {
+  flex-shrink: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+}
+
+.task-item .edit-button:hover {
+  background: #1c3d78;
+}
+
+.task-item .delete-button {
+  color: #b42318;
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+}
+
+.task-item .delete-button:hover {
+  background: #ffe4e6;
+}
+
+/* Tareas completadas */
+.task-item:has(> input:checked) {
+  background: #f0fdf4;
+  border-color: #bbdfc6;
+}
+
+.task-item > input:checked + .task-label input[type="text"] {
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+/* Filtro */
+#task-filter {
+  margin-left: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  font: inherit;
+  color: #172033;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.4rem;
+}
+
+#task-filter:focus-visible {
+  outline: 3px solid #244d96;
+  outline-offset: 3px;
+}
+
+/* En celulares, los botones quedan debajo del campo */
+@media (max-width: 34rem) {
+  .task-item {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.65rem;
+    padding: 0.75rem;
+  }
+
+  .task-item > input[type="checkbox"] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .task-label {
+    display: contents;
+  }
+
+  .task-label input[type="text"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .task-label .edit-button {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .task-item .delete-button {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: start;
+  }
+}
+
+.task-item .edit-button:disabled,
+.task-item .edit-button:disabled:hover {
+  color: #59616d;
+  background: #e7ebf0;
+  border-color: #d4dae3;
+  cursor: not-allowed;
+}
+
+.task-label input[type="text"]:disabled {
+  color: #64748b;
+  background: #eef2f6;
+  cursor: not-allowed;
+}
+
+.task-item .delete-button {
+  color: #ffffff;
+  background: #dc2626;
+  border: 1px solid #b91c1c;
+}
+
+.task-item .delete-button:hover {
+  background: #b91c1c;
+}
+
+.task-item .delete-button:active {
+  background: #991b1b;
+}
+
+.task-item .delete-button:focus-visible {
+  outline: 3px solid #f87171;
+  outline-offset: 3px;
+}

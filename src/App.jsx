@@ -60,6 +60,7 @@ export function App({ state, actions }) {
                     tasks={visibleTasks}
                     onToggle={actions.toggleTask}
                     onRemove={actions.removeTask}
+                    onEdit={actions.editTask}
                     emptyMessage="No hay tareas para mostrar."
                 />
             </section>

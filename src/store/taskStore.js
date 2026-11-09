@@ -22,6 +22,12 @@ export function taskReducer(state, action) {
 
             if (title === "") return state;
 
+            const alreadyExists = state.tasks.some(
+                (task) => task.title.toLowerCase() === title.toLowerCase()
+            );
+
+            if (alreadyExists) return state;    
+
             // El contador evita reutilizar ids al eliminar tareas o recargar.
             const task = {
                 id: state.nextTaskId,
@@ -80,6 +86,32 @@ export function taskReducer(state, action) {
                 ...state,
                 showHelp: !state.showHelp
             };
+
+        case "task/edit": {
+            const { id, title } = action.payload;
+            const newTitle = title.trim();
+
+            const task = state.tasks.find((task) => task.id === id);
+
+            if (!task || task.completed || !newTitle || task.title === newTitle) {
+                return state;
+            }
+
+            const alreadyExists = state.tasks.some(
+                (task) =>
+                    task.id !== id &&
+                    task.title.toLowerCase() === newTitle.toLowerCase()
+            );
+
+            if (alreadyExists) return state;
+            
+            return {
+                ...state,
+                tasks: state.tasks.map((task) =>
+                    task.id === id ? { ...task, title: newTitle } : task
+                )
+            };
+        }  
 
         default:
             return state;
@@ -149,6 +181,13 @@ export const actions = {
     toggleHelp() {
         taskStore.dispatch({
             type: "help/toggle"
+        });
+    },
+
+    editTask(id, title) {
+        taskStore.dispatch({
+            type: "task/edit",
+            payload: { id, title }
         });
     }
 };
