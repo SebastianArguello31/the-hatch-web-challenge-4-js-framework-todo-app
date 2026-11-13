@@ -5,7 +5,8 @@ import { loadTaskData, saveTaskData } from "./taskStorage.js";
 const initialState = {
     ...loadTaskData(),
     filter: "all",
-    showHelp: false
+    showHelp: false,
+    appTitle: "Mis Tareas"
 };
 
 // El reducer calcula datos, sin tocar el DOM ni localStorage.
@@ -113,6 +114,16 @@ export function taskReducer(state, action) {
             };
         }  
 
+        case "title/set":
+            if (typeof action.payload !== "string" || action.payload === state.appTitle) {
+                return state;
+            }
+
+            return {
+                ...state,
+                appTitle: action.payload
+            }
+
         default:
             return state;
     }
@@ -189,5 +200,12 @@ export const actions = {
             type: "task/edit",
             payload: { id, title }
         });
-    }
+    },
+
+    setAppTitle(title) {
+        taskStore.dispatch({
+            type: "title/set",
+            payload: title
+        });
+    },
 };

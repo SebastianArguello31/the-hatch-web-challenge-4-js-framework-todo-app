@@ -21,7 +21,16 @@ export function App({ state, actions }) {
     return (
         <main className="todo-app">
             <header>
-                <h1>Mis tareas</h1>
+                <input
+                    type="text"
+                    aria-label="Cambiar titulo de la aplicación"
+                    value={state.appTitle}
+                    onInput={(event) => {
+                        actions.setAppTitle(event.currentTarget.value);
+                    }}
+                />
+
+                <h1>{state.appTitle}</h1>
 
                 <BotonAyuda
                     showHelp={state.showHelp}
