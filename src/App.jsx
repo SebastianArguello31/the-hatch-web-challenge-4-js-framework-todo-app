@@ -2,7 +2,9 @@ import { createElement } from "./framework/mini-framework.js";
 import { TaskForm } from "./components/TaskForm.jsx";
 import { TaskList } from "./components/TaskList.jsx";
 import { BotonAyuda } from "./components/BotonAyuda.jsx";
-import { getVisibleTasks } from "./store/taskStore.js";
+import { actions as taskActions, getVisibleTasks } from "./store/taskStore.js";
+import { VentanaModal } from "./components/VentanaEditar.jsx";
+
 
 // App distribuye datos y acciones. Los componentes no necesitan importar el store.
 export function App({ state, actions }) {
@@ -69,10 +71,17 @@ export function App({ state, actions }) {
                     tasks={visibleTasks}
                     onToggle={actions.toggleTask}
                     onRemove={actions.removeTask}
-                    onEdit={actions.editTask}
+                    onOpenEdit={taskActions.openEditModal}
                     emptyMessage="No hay tareas para mostrar."
                 />
             </section>
+
+            <VentanaModal
+                isOpen={state.setOpen}
+                task={state.tasks.find((item) => item.id === state.editingTaskId)}
+                onSave={actions.editTask}
+                onClose={taskActions.closeEditModal}
+            />
         </main>
     );
 }

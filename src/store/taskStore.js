@@ -6,13 +6,16 @@ const initialState = {
     ...loadTaskData(),
     filter: "all",
     showHelp: false,
-    appTitle: "Mis Tareas"
+    appTitle: "Mis Tareas",
+    setOpen: false,
+    editingTaskId: null,
 };
 
 // El reducer calcula datos, sin tocar el DOM ni localStorage.
 // type indica la operación; payload contiene su título, id o filtro.
 // Devolver objetos nuevos permite al store detectar el cambio de estado.
 export function taskReducer(state, action) {
+    console.log("hola");
     switch (action.type) {
         case "task/add": {
             if (typeof action.payload !== "string") {
@@ -124,6 +127,25 @@ export function taskReducer(state, action) {
                 appTitle: action.payload
             }
 
+        case "abrir/modal": {
+            const task = state.tasks.find((task) => task.id === action.payload);
+
+            if (!task || task.completed) return state;
+
+            return {
+                ...state,
+                setOpen: true,
+                editingTaskId: task.id,
+            };
+        }
+
+        case "cerrar/modal":
+            return {
+                ...state,
+                setOpen: false,
+                editingTaskId: null,
+            };
+
         default:
             return state;
     }
@@ -206,6 +228,19 @@ export const actions = {
         taskStore.dispatch({
             type: "title/set",
             payload: title
+        });
+    },
+
+    openEditModal(id) {
+        taskStore.dispatch({
+            type: "abrir/modal",
+            payload: id,
+        });
+    },
+
+    closeEditModal() {
+        taskStore.dispatch({
+            type: "cerrar/modal",
         });
     },
 };

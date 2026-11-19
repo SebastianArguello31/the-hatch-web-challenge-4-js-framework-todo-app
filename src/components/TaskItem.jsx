@@ -1,26 +1,7 @@
 import { createElement } from "../framework/mini-framework.js";
 
 // Recibe la tarea y las acciones que App pasa a través de TaskList.
-export function TaskItem({ task, onToggle, onRemove, onEdit }) {
-    function handleSave(event) {
-        // Evita recargar la página al guardar con el botón o con Enter.
-        event.preventDefault();
-
-        // Busca el campo por su name y envía el título al store.
-        // El reducer valida el cambio antes de actualizar la tarea.
-        const input = event.currentTarget.elements.namedItem("title");
-        onEdit(task.id, input.value);
-    }
-
-    function handleInput(event) {
-        const input = event.currentTarget;
-        const title = input.value.trim();
-
-        // Habilita Guardar solo si hay un título no vacío y diferente.
-        input.form.elements.namedItem("save").disabled =
-            !title || title === task.title;
-    }
-
+export function TaskItem({ task, onToggle, onRemove, onOpenEdit }) {
     return (
         <li className="task-item" data-task-id={task.id}>
             {/* La casilla refleja el estado y permite completar o reabrir la tarea. */}
@@ -31,39 +12,30 @@ export function TaskItem({ task, onToggle, onRemove, onEdit }) {
                 onChange={() => onToggle(task.id)}
             />
 
-            <form className="task-label" onSubmit={handleSave}>
-                {/* Las tareas completadas no permiten modificar el título. */}
-                <input
-                    name="title"
-                    type="text"
-                    value={task.title}
-                    disabled={task.completed}
-                    onInput={handleInput}
-                    aria-label="Título de la tarea"
-                    required
-                />
+            <p className={task.completed ? "task-title completed" : "task-title"}>
+                {task.title}
+            </p>
 
-                {/* Empieza deshabilitado; handleInput lo habilita al escribir.
-                    Cada renderizado vuelve a deshabilitarlo. */}
+            <div className="task-actions">
                 <button
-                    name="save"
-                    type="submit"
+                    type="button"
                     className="edit-button"
-                    disabled={true}
+                    disabled={task.completed}
+                    onClick={() => onOpenEdit(task.id)}
                 >
-                    Guardar
+                    Editar
                 </button>
-            </form>
 
-            {/* Envía el id para eliminar únicamente esta tarea. */}
-            <button
-                type="button"
-                className="delete-button"
-                aria-label={`Eliminar tarea: ${task.title}`}
-                onClick={() => onRemove(task.id)}
-            >
-                Eliminar
-            </button>
+                {/* Envía el id para eliminar únicamente esta tarea. */}
+                <button
+                    type="button"
+                    className="delete-button"
+                    aria-label={`Eliminar tarea: ${task.title}`}
+                    onClick={() => onRemove(task.id)}
+                >
+                    Eliminar
+                </button>
+            </div>
         </li>
     );
 }
